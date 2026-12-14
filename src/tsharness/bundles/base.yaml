@@ -1,0 +1,42 @@
+# Core runtime: sessions, artifacts, tools+approvals, skills, LLM adapters, agents.
+plugins:
+  - id: core.sessions
+    use: tsharness.core.plugins:SessionsPlugin
+  - id: core.artifacts
+    use: tsharness.core.plugins:ArtifactsPlugin
+  - id: core.tools
+    use: tsharness.core.plugins:ToolsPlugin
+    config:
+      policy:
+        mode: interactive          # interactive | auto_approve | auto_deny
+        allow_risks: [read, compute]
+        ask_risks: [write, external]
+        ask_tags: [destructive]
+  - id: core.skills
+    use: tsharness.core.plugins:SkillsPlugin
+  - id: core.artifact-tools
+    use: tsharness.core.plugins:ArtifactToolsPlugin
+  - id: llm.core
+    use: tsharness.llm.plugin:LlmCorePlugin
+  - id: llm.openai
+    use: tsharness.llm.openai_compat:OpenAICompatPlugin
+    config:
+      default: deepseek
+      providers:
+        deepseek:                  # DeepSeek official API
+          base_url: https://api.deepseek.com
+          api_key: ${env:DEEPSEEK_API_KEY:-}
+          model: deepseek-chat
+        gateway:                   # your company's OpenAI-compatible gateway (LiteLLM, Portkey, an internal proxy…)
+          base_url: ${env:LLM_GATEWAY_BASE_URL:-http://localhost:4000/v1}
+          api_key: ${env:LLM_GATEWAY_API_KEY:-}
+          model: ${env:LLM_GATEWAY_MODEL:-gpt-4o-mini}
+  - id: llm.anthropic              # native Claude adapter; add models in Settings → Models or here
+    use: tsharness.llm.anthropic_native:AnthropicPlugin
+    config:
+      providers: {}
+  - id: llm.scripted
+    use: tsharness.llm.scripted:ScriptedPlugin
+    disabled: true
+  - id: core.agents
+    use: tsharness.core.plugins:AgentsPlugin

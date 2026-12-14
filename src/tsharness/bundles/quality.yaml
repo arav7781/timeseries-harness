@@ -1,0 +1,6 @@
+# Data Steward: production data-quality checks, fixes and scorecards.
+plugins:
+  - id: quality
+    use: tsharness.tools.quality_tools:QualityPlugin
+    config:
+      disabled_checks: []

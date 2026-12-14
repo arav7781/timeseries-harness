@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.pyc
+.tsh/
+.env
+.env.*
+!.env.example
+data/
+examples/data/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+# local project config (may point at private .env files); `tsh init` writes a fresh one
+/tsh.yaml
+secrets.env
+*.pem
+*.key
+.DS_Store

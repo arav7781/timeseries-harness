@@ -1,0 +1,24 @@
+# Data connectors + medallion lakehouse.
+# Add connections in tsh.yaml, e.g.
+#   patch:
+#     - id: connectors
+#       config:
+#         connections:
+#           lake:        {kind: delta, root: "abfss://lake@acct.dfs.core.windows.net/planning", storage_options: {azure_storage_account_name: acct}}
+#           warehouse:   {kind: databricks, server_hostname: "${env:DATABRICKS_HOST}", http_path: "${env:DATABRICKS_HTTP_PATH}",
+#                         access_token: "${env:DATABRICKS_TOKEN}", catalog: main}
+#           raw_files:   {kind: files, root: "s3://my-bucket/exports"}
+#     - id: lakehouse
+#       config: {connection: warehouse}       # medallion on Databricks Unity Catalog (tsh_bronze / tsh_silver / tsh_gold)
+plugins:
+  - id: connectors
+    use: tsharness.tools.connector_tools:ConnectorsPlugin
+    config:
+      connections: {}
+  - id: lakehouse
+    use: tsharness.tools.lakehouse_tools:LakehousePlugin
+    config:
+      connection: null           # default: local Delta Lake at <project>/lakehouse
+      root: lakehouse
+      format: delta              # delta | parquet
+      gold_requires_approval: true

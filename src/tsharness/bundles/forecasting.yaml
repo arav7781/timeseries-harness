@@ -1,0 +1,15 @@
+# Forecast Scientist: model registry, classification, backtesting, ensembles, hierarchical reconciliation.
+plugins:
+  - id: forecasting.models
+    use: tsharness.tools.forecast_tools:ModelsPlugin
+    config:
+      disabled: []
+      enable_foundation: true
+  - id: tools.forecast
+    use: tsharness.tools.forecast_tools:ForecastToolsPlugin
+    config:
+      defaults:
+        h: 12
+        n_windows: 3
+        quantiles: [0.1, 0.5, 0.9]
+        ensemble: weighted

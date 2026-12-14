@@ -1,0 +1,33 @@
+# Execution layer: trading partners, B2B documents, procure-to-pay, order-to-cash, disruption response,
+# serialization, cases — plus governance (audit, agent profiles, guardrails, autonomy), automation rules,
+# the knowledge base and the multi-model router.
+plugins:
+  - id: network
+    use: tsharness.tools.network_tools:NetworkPlugin
+    config:
+      buyer_id: BUYER
+      p2p:
+        auto_approve_limit: 25000
+        overbuy_ratio: 1.5
+        excess_cover_periods: 26
+      customer_priority: {}
+  - id: governance
+    use: tsharness.tools.governance_tools:GovernancePlugin
+  - id: automation
+    use: tsharness.tools.governance_tools:AutomationPlugin
+  - id: knowledge
+    use: tsharness.tools.governance_tools:KnowledgePlugin
+    config:
+      builtin: true
+      # embeddings: {route: gateway, model: text-embedding-3-large}
+  - id: llm.router
+    use: tsharness.tools.governance_tools:ModelRouterPlugin
+    config:
+      routes:
+        # first usable model wins; pin models per task in Settings → Models (or `tsh llm pin`)
+        default: [gateway, deepseek, scripted]
+        reasoning: [gateway, deepseek, scripted]
+        extract: [gateway, deepseek, scripted]
+        narrate: [gateway, deepseek, scripted]
+  - id: assistant
+    use: tsharness.tools.present_tools:AssistantPlugin

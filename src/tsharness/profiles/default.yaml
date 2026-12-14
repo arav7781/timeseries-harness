@@ -1,0 +1,3 @@
+name: default
+description: Everything — core runtime, connectors + medallion lakehouse, data, quality, forecasting, supply chain.
+bundles: [base, connectors, data, quality, forecasting, supply_chain, network]

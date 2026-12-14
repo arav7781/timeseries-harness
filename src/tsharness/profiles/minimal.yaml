@@ -1,0 +1,3 @@
+name: minimal
+description: Kernel + core runtime only (no domain plugins). Useful for plugin development and tests.
+bundles: [base]

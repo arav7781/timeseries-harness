@@ -1,0 +1,7 @@
+# Data access: load datasets / reference tables from files, cloud URIs or connectors; profiling.
+plugins:
+  - id: tools.data
+    use: tsharness.tools.data_tools:DataToolsPlugin
+  # Data engineering for Spark / Databricks: skew, partitions, small files, shuffle; generate + check job code.
+  - id: tools.dataeng
+    use: tsharness.tools.dataeng_tools:DataEngPlugin

@@ -1,0 +1,3 @@
+name: headless
+description: Full domain toolset without web/MCP interfaces — for pipelines, CI and playbooks.
+bundles: [base, connectors, data, quality, forecasting, supply_chain, network]
