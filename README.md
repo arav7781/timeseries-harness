@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/banner.png" width="100%" alt="TSH, TimeSeries Harness. Plan, forecast, execute: forecasting, inventory optimization, supply chain planning, data integrity and agentic workflows.">
+</p>
+
 # TimeSeries Harness (`tsh`)
 
 An agentic harness for supply-chain planning and execution. You ask one agent in plain language, and it runs
