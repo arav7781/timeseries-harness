@@ -16,7 +16,7 @@ What it does beyond plain chat:
   history changed (the harness compacts long sessions);
 * prompt caching of the stable prefix (system prompt + tools) for multi-step agent turns.
 
-The SDK is an optional extra (``uv sync --extra anthropic``); without it the route stays registered but is reported as
+The SDK is optional (``uv pip install anthropic`` or the ``anthropic`` extra); without it the route stays registered but is reported as
 unavailable, so the model router skips it.
 """
 
@@ -159,6 +159,7 @@ class AnthropicAdapter(LlmAdapter):
     def sdk_installed() -> bool:
         if sys.modules.get("anthropic") is not None:
             return True
+        importlib.invalidate_caches()  # installed while the server runs: no restart needed (the SDK is imported lazily)
         try:
             return importlib.util.find_spec("anthropic") is not None
         except (ImportError, ValueError):
@@ -174,7 +175,7 @@ class AnthropicAdapter(LlmAdapter):
             try:
                 import anthropic
             except ImportError as e:
-                raise LlmFailure("Claude needs the Anthropic SDK: uv sync --extra anthropic (then restart)", code="MISSING_DRIVER") from e
+                raise LlmFailure("Claude needs the Anthropic SDK: uv pip install anthropic", code="MISSING_DRIVER") from e
             kw: dict[str, Any] = {"timeout": self.cfg.timeout_s, "max_retries": 2}
             if self.cfg.base_url:
                 kw["base_url"] = self.cfg.base_url

@@ -32,7 +32,7 @@ web = ["fastapi>=0.110", "uvicorn>=0.29"]
 mcp = ["mcp>=2.0"]
 excel = ["openpyxl>=3.1"]
 lightgbm = ["lightgbm>=4.3"]  # macOS also needs: brew install libomp
-sql = ["sqlalchemy>=2.0", "psycopg[binary]>=3.1", "pymysql>=1.1"]
+sql = ["sqlalchemy>=2.0", "psycopg[binary]>=3.1", "pymysql>=1.1", "pymssql>=2.3"]  # pymssql: SQL Server / Azure SQL / Synapse
 aws = ["s3fs>=2024.2", "boto3>=1.34", "pyathena>=3.0", "redshift-connector>=2.1", "sqlalchemy>=2.0"]
 gcp = ["gcsfs>=2024.2", "google-cloud-bigquery>=3.20", "db-dtypes>=1.2", "google-auth>=2.29"]  # google-auth: Vertex AI models
 azure = ["adlfs>=2024.2", "azure-identity>=1.15", "sqlalchemy>=2.0"]

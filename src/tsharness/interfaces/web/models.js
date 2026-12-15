@@ -3,7 +3,7 @@
    The same store is behind `tsh llm …` and the llm.* rows in tsh.yaml. */
 "use strict";
 
-const M = { view: "list", cat: null, groups: [], data: null, form: null, result: null, busy: false, tests: {}, fetched: null };
+const M = { view: "list", cat: null, groups: [], data: null, error: null, form: null, result: null, busy: false, tests: {}, fetched: null };
 
 const llmProv = (id) => (M.cat || []).find((p) => p.id === id) || { id, label: id === "scripted" ? "Scripted (offline demo)" : id, color: "#8a8a8a", mark: id.slice(0, 2), fields: [], driver: { installed: true }, summary: "" };
 function llmMark(p) {
@@ -14,17 +14,22 @@ function llmMark(p) {
 const refOf = (m) => `${m.name}:${m.model}`;
 
 async function modelsRefresh() {
+  M.error = null;
   try {
-    if (!M.cat) { const c = await api("/api/settings/llm/providers"); M.cat = c.providers; M.groups = c.groups; }
-    if (M.view === "list") M.data = await api("/api/settings/llm");
-  } catch (e) { toast(e.message, 5000); }
+    if (!M.cat) { const c = await api("/api/settings/llm/providers", { timeout: 20000 }); M.cat = c.providers; M.groups = c.groups; }
+    if (M.view === "list") M.data = await api("/api/settings/llm", { timeout: 20000 });
+  } catch (e) {
+    M.error = e.status === 404
+      ? "This server is running an older version without the Models API. Restart tsh serve (Ctrl+C, then run it again) and press Retry."
+      : e.message;
+  }
 }
 function modelsRender() {
   const body = $("#dbody");
   body.innerHTML = M.view === "pick" ? mPickHtml() : M.view === "form" ? mFormHtml() : mListHtml();
   mBind();
 }
-window.Models = { refresh: modelsRefresh, render: modelsRender, reset: () => { M.view = "list"; } };
+window.Models = { refresh: modelsRefresh, render: modelsRender, reset: () => { M.view = "list"; M.cat = null; } };
 
 // ============================================================================================ list + routing
 function statusBadge(m) {
@@ -36,6 +41,8 @@ function statusBadge(m) {
 }
 function mListHtml() {
   const D = M.data;
+  if (M.error) return `<div class="dsec-h"><h3>Models</h3></div><div class="result bad"><div class="rh">✕ Could not load the models</div>
+    <div class="err">${esc(M.error)}</div><div class="factions"><span class="spacer"></span><button class="primary" data-ma="retry">Retry</button></div></div>`;
   if (!D) return `<div class="testing"><span class="spin"></span> Loading models…</div>`;
   const usable = D.models.filter((m) => m.available);
   const def = D.pins["*"];
@@ -109,7 +116,8 @@ function mFormHtml() {
   return `<div class="crumbs"><a data-ma="${F.editing ? "home" : "add"}">← ${F.editing ? "Models" : "Providers"}</a></div>
     <div class="dsec-h">${llmMark(p)}<div><h3>${esc(p.label)}</h3><div class="muted small">${esc(p.summary)}${p.keys_url ? ` <a href="${esc(p.keys_url)}" target="_blank" rel="noopener">Get a key ↗</a>` : ""}</div></div></div>
     ${p.driver.installed ? "" : `<div class="banner warn">▲ <div><b>Driver not installed</b> (${esc(p.driver.missing.join(", "))}). Install it, then restart the server:
-      <div class="mono" style="margin-top:3px">${esc(p.driver.install)}</div>You can save the model now; it works after the restart.</div></div>`}
+      <div class="mono" style="margin-top:3px">${esc(p.driver.install)}</div>Run it in the project folder, then press Check again (no restart needed).</div>
+      <button data-ma="recheck">Check again</button></div>`}
     <div class="form"><div class="fgrid">
         <div class="field wide"><label for="f__name">Name <span class="req">*</span></label>
           <input class="in${F.errors._name ? " bad" : ""}" id="f__name" value="${esc(F.name)}" ${F.editing ? "readonly" : ""} spellcheck="false">
@@ -179,6 +187,12 @@ async function mPin(changes) {
 }
 async function mAction(act, name) {
   if (act === "home") { M.view = "list"; await modelsRefresh(); return modelsRender(); }
+  if (act === "retry" || act === "recheck") {
+    M.cat = null; M.data = null; M.error = null; modelsRender();
+    const pid = M.form?.provider; await modelsRefresh();
+    if (act === "recheck" && M.view === "form" && pid) { const p = llmProv(pid); toast(p.driver.installed ? "Driver found: ready to use" : "Still not installed", 3000); }
+    return modelsRender();
+  }
   if (act === "add") { M.view = "pick"; return modelsRender(); }
   if (act === "adv") { mReadForm(); M.form.advanced = !M.form.advanced; return modelsRender(); }
   if (act === "edit") { const m = M.data.models.find((x) => x.name === name); mNewForm(m.provider, m); return modelsRender(); }

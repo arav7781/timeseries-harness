@@ -79,7 +79,7 @@ class OpenAICompatAdapter(LlmAdapter):
             import google.auth
             import google.auth.transport.requests
         except ImportError as e:
-            raise LlmFailure("Vertex AI needs google-auth: uv sync --extra gcp", code="MISSING_DRIVER") from e
+            raise LlmFailure("Vertex AI needs google-auth: uv pip install google-auth", code="MISSING_DRIVER") from e
         try:
             creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
             creds.refresh(google.auth.transport.requests.Request())
@@ -104,7 +104,7 @@ class OpenAICompatAdapter(LlmAdapter):
                 try:
                     from azure.identity import DefaultAzureCredential, get_bearer_token_provider
                 except ImportError as e:
-                    raise LlmFailure("Entra ID sign-in needs azure-identity: uv sync --extra azure", code="MISSING_DRIVER") from e
+                    raise LlmFailure("Entra ID sign-in needs azure-identity: uv pip install azure-identity", code="MISSING_DRIVER") from e
                 tp = get_bearer_token_provider(DefaultAzureCredential(), "https://cognitiveservices.azure.com/.default")
                 self._client = openai.AsyncAzureOpenAI(azure_endpoint=cfg.base_url, azure_ad_token_provider=tp,
                                                        api_version=cfg.azure_api_version or "2024-10-21", **common)

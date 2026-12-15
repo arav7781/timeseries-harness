@@ -19,6 +19,26 @@ from tsharness.kernel.context import Context
 from tsharness.kernel.plugin import Plugin
 from tsharness.tools._common import records
 
+TOTAL_LABELS = {"total", "all", "__total__", "grand total"}
+
+
+def mixes_levels(data: pd.DataFrame, keys: list[str]) -> bool:
+    """True when a category column holds a node next to its own parent or a total row (``Total``, ``CA``, ``CA/CA_1``)."""
+    for k in keys:
+        if k not in data.columns:
+            continue
+        vals = {str(v).strip() for v in data[k].dropna().unique()}
+        if len(vals) < 2:
+            continue
+        if any(v.lower() in TOTAL_LABELS for v in vals):
+            return True
+        for sep in ("/", "|", " > ", "::"):
+            for v in vals:
+                parts = v.split(sep)
+                if any(sep.join(parts[:i]) in vals for i in range(1, len(parts))):
+                    return True
+    return False
+
 VIEWS = {
     "plan_summary": "Headline numbers of the current plan: data quality, forecast accuracy vs baseline, coherence, orders, service level, exceptions.",
     "forecast": "Forecast fan chart for one series: actuals, backtest, forecast and its 80% interval, plus its inventory policy.",
@@ -369,12 +389,28 @@ class AssistantPlugin(Plugin):
             limit = 60 if args.chart == "surface" else 12  # a surface's color is a grid axis, not a legend
             if args.color and data[args.color].nunique() > limit:
                 raise ValueError(f"{args.color} has {data[args.color].nunique()} groups; filter or use top_n (≤ {8 if limit == 12 else limit} reads best)")
+            if args.chart != "table":
+                cats = data[args.x].nunique() if args.x and args.x in data.columns else len(data)
+                series = data[args.color].nunique() if args.color and args.color in data.columns else 1
+                if len(data) <= 1 or (cats <= 1 and series <= 1):
+                    # e.g. every item has the same status: a single full-width bar tells the reader nothing
+                    only = ", ".join(f"{c} = {data[c].iloc[0]}" for c in (args.x, args.color) if c and c in data.columns and len(data))
+                    raise ValueError(f"only one value to plot ({only or 'a single row'}): a one-bar chart says nothing. State that number in "
+                                     "the answer instead, or chart a dimension with several values (another x, a color split or a time axis).")
             if len(data) > 3000:
                 data = data.tail(3000)
             stats = {y: {"total": round(float(data[y].sum()), 2), "mean": round(float(data[y].mean()), 2), "max": round(float(data[y].max()), 2),
                          "min": round(float(data[y].min()), 2)} for y in ys if y in data.columns and pd.api.types.is_numeric_dtype(data[y])}
+            if mixes_levels(data, [c for c in (args.x, args.color) if c]):
+                # Total, CA and CA/CA_1 on one chart: their sum counts the same units several times, so it is not a total
+                for st in stats.values():
+                    st.pop("total", None)
+                stats_note = "points span hierarchy levels (a parent and its children), so they have no meaningful sum"
+            else:
+                stats_note = None
             return ToolResult(summary={"view": "chart", "chart": args.chart, "title": args.title, "caption": args.caption, "x": args.x, "y": ys,
                                        "color": args.color, "agg": args.agg, "source": args.source, "rows": int(len(data)), "stats": stats,
+                                       **({"stats_note": stats_note} if stats_note else {}),
                                        "data": records(data.round({c: 3 for c in data.select_dtypes("number").columns}), 3000)})
 
         class Node(BaseModel):

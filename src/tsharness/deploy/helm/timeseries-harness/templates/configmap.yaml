@@ -1,0 +1,10 @@
+{{- if .Values.config }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "tsh.fullname" . }}
+  labels: {{- include "tsh.labels" . | nindent 4 }}
+data:
+  tsh.yaml: |
+    {{- toYaml .Values.config | nindent 4 }}
+{{- end }}

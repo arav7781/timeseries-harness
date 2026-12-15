@@ -1,0 +1,65 @@
+# TimeSeries Harness on Kubernetes. One pod runs the API, the web UI, the agent and the local scheduler.
+#   helm upgrade --install tsh ./timeseries-harness -n supply-chain --create-namespace -f my-values.yaml
+# Settings → Deploy in the web UI writes this file for you and runs the same command.
+
+image:
+  repository: timeseries-harness      # build it from the repo's Dockerfile and push it to your registry
+  tag: ""                             # "" = the chart's appVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []                  # - name: my-registry
+
+# Keep 1: the pod also runs the scheduled jobs, and a second replica would run every job twice.
+replicaCount: 1
+
+# The project the harness plans on, written to /workspace/tsh.yaml (data connections, models, policies).
+# Reference secrets as ${env:NAME} and keep their values in a Kubernetes Secret (existingSecret below).
+config: {}
+profile: ""                           # a profile from tsh.yaml; "" = its default
+
+# A Secret whose keys become environment variables: model API keys, warehouse passwords, tokens.
+# Nothing is copied from the machine that installs the chart.
+existingSecret: ""
+env: []                               # - {name: TSH_LOG_LEVEL, value: info}
+
+persistence:                          # artifacts, plans, the audit log and settings added in the UI
+  enabled: true
+  size: 10Gi
+  storageClass: ""                    # "" = the cluster's default StorageClass
+  accessMode: ReadWriteOnce
+  existingClaim: ""
+
+service:
+  type: ClusterIP
+  port: 8765
+
+ingress:
+  enabled: false
+  className: ""
+  host: tsh.example.internal
+  annotations: {}
+  tls: []                             # - secretName: tsh-tls
+
+resources:
+  requests: {cpu: 500m, memory: 1Gi}
+  limits: {memory: 4Gi}
+
+# The server loads the forecasting libraries before it listens (about 10 s on a small node).
+# The startup probe waits this long before its first try, so a normal boot logs no failed probe.
+startup:
+  delaySeconds: 12
+  periodSeconds: 2
+  failureThreshold: 90                # gives up after delay + 90 x 2 s
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}                     # e.g. workload identity for the data lake
+
+podAnnotations: {}
+podSecurityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001}
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities: {drop: [ALL]}
+nodeSelector: {}
+tolerations: []
+affinity: {}

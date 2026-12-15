@@ -1,0 +1,14 @@
+TimeSeries Harness {{ .Chart.AppVersion }} is installed as "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+Watch it start:
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "tsh.fullname" . }}
+
+{{- if .Values.ingress.enabled }}
+Open it: http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.host }}
+{{- else }}
+Open it from your machine:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "tsh.fullname" . }} {{ .Values.service.port }}:{{ .Values.service.port }}
+  then http://localhost:{{ .Values.service.port }}
+{{- end }}
+
+Check it: helm test {{ .Release.Name }} -n {{ .Release.Namespace }}

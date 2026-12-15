@@ -88,13 +88,18 @@ function md(src) {
     const l = lines[i];
     if (/^\u0000\d+\u0000$/.test(l.trim())) { out.push(blocks[+l.trim().slice(1, -1)]); continue; }
     if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
-      const row = (x) => x.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
-      const head = row(l);
+      const isRow = (x) => /^\s*[|│┃｜├└┣┗](.*)[|│┃｜]\s*$/.test(x);
+      const row = (x) => {
+        const t = x.trim(), sub = /^[│┃｜├└┣┗]/.test(t);
+        const cells = t.replace(/^[├└┣┗][─━-]*\s*/, "|").replace(/[│┃｜]/g, "|").replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+        return { cells, sub };
+      };
+      const head = row(l).cells;
       i += 2;
       const rows = [];
-      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) rows.push(row(lines[i++]));
+      while (i < lines.length && isRow(lines[i])) rows.push(row(lines[i++]));
       i--;
-      out.push(`<div class="tbl-wrap"><table class="tbl"><thead><tr>${head.map((h) => `<th>${inline(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
+      out.push(`<div class="tbl-wrap"><table class="tbl"><thead><tr>${head.map((h) => `<th>${inline(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr${r.sub ? ' class="sub"' : ""}>${r.cells.map((c) => `<td>${inline(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
       continue;
     }
     const h = l.match(/^(#{1,4})\s+(.*)$/);
@@ -303,7 +308,7 @@ function renderChart(s) {
   if (is3d && HAS_WEBGL) {
     const c3 = chartDiv("chart chart3d");
     after(() => render3d(s, rows, document.getElementById(c3.id)));
-    const stats = Object.entries(s.stats || {}).map(([k, v]) => `${k}: total ${fmt(v.total)}, mean ${fmt(v.mean)}`).join(" · ");
+    const stats = Object.entries(s.stats || {}).map(([k, v]) => `${k}: ${v.total != null ? `total ${fmt(v.total)}, ` : ""}mean ${fmt(v.mean)}`).join(" · ");
     return card(s.title, s.caption, `<div class="c3-hint">3D · drag to rotate, scroll to zoom</div>` + c3.html + `<div class="vfoot">source <span class="mono">${esc(s.source)}</span> · ${s.rows} points${stats ? " · " + esc(stats) : ""} <a href="javascript:void(0)" class="tview">table view</a></div><div class="tview-body" hidden>${autoTable(rows, { height: 300 })}</div>`);
   }
   if (is3d) { // no WebGL: the same numbers, flat, and the card says why
@@ -351,7 +356,7 @@ function renderChart(s) {
     layout.xaxis = { title: s.chart === "hbar" ? y0 : s.x, ...(layout.xaxis || {}) };
     plot(el, traces, layout);
   });
-  const stats = Object.entries(s.stats || {}).map(([k, v]) => `${k}: total ${fmt(v.total)}, mean ${fmt(v.mean)}`).join(" · ");
+  const stats = Object.entries(s.stats || {}).map(([k, v]) => `${k}: ${v.total != null ? `total ${fmt(v.total)}, ` : ""}mean ${fmt(v.mean)}`).join(" · ");
   return card(s.title, s.caption, c.html + `<div class="vfoot">source <span class="mono">${esc(s.source)}</span> · ${s.rows} points${stats ? " · " + esc(stats) : ""} <a href="javascript:void(0)" class="tview">table view</a></div><div class="tview-body" hidden>${autoTable(rows, { height: 300 })}</div>`);
 }
 
@@ -473,6 +478,8 @@ function jobKpis(j) {
 }
 function runsTable(runs) {
   return table(runs || [], [{ k: "started", label: "started", fmt: (v) => when(v) }, { k: "trigger" }, { k: "status", badge: true }, { k: "seconds", num: true, label: "seconds" },
+    { k: (r) => (r.tools ? `${r.tools.calls}${r.tools.failed ? ` · ${r.tools.failed} failed` : ""}` : ""), label: "tool calls", fmt: (v) => `<span class="small${/failed/.test(v) ? " bad-t" : ""}">${esc(v)}</span>` },
+    { k: "incident_id", label: "incident", fmt: (v) => (v ? `<a data-inc="${esc(v)}">${esc(v)}</a>` : "") },
     { k: (r) => r.error || (r.result ? Object.entries(r.result).filter(([k]) => k !== "output_tail").slice(0, 4).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · ") : ""), label: "result / error", fmt: (v) => `<span class="small">${esc(String(v || "").slice(0, 220))}</span>` },
     { k: "url", label: "", fmt: (v) => link(v, "run ↗") }], { emptyText: "no runs yet" });
 }
@@ -738,6 +745,13 @@ function attachLive() {
         renderBlock(b);
         break;
       }
+      case "agent/revision":
+        // the verifier sent the answer back for a rewrite: the rewrite streams next and replaces the answer shown so
+        // far (appended, the whole answer would read twice, run together)
+        if (b.done) return;
+        while (b.parts.length && b.parts[b.parts.length - 1].kind === "text") b.parts.pop();
+        renderBlock(b);
+        break;
       case "tools/pre-execute":
         if (e.session_id !== UI.session) return;
         railMark(e.tool, "run");
@@ -855,13 +869,13 @@ function planCells(lr) {
 
 function welcome() {
   const lr = UI.overview?.last_run;
-  const words = ["Ask", "your", "supply", "chain"].map((w, i) => `<span class="word" style="animation-delay:${0.08 + i * 0.07}s">${w}</span>`).join(" ");
+  const words = ["Harness", "your"].map((w, i) => `<span class="word" style="animation-delay:${0.08 + i * 0.08}s">${w}</span>`).join(" ");
   return `<div class="welcome">
     <section class="hero">
       <div class="iso-host" id="iso" role="img" aria-label="The harness as a circuit board: your data, quality checks, planning engines, the agent, the ways you reach it, and scheduled jobs writing back to your lake"></div>
       <div class="hero-copy">
-        <div class="eyebrow live-tag"><i aria-hidden="true"></i>Time-series agent for supply chain</div>
-        <h1>${words} <span class="word accent" style="animation-delay:.38s">anything.</span></h1>
+        <h1>${words} <span class="word accent" style="animation-delay:.26s">supply chain.</span></h1>
+        <p class="hero-sub">The open agent harness for forecasting and planning: your data, your models, every number traced.</p>
         <ul class="hero-list" id="hero-list" aria-label="What it does, stage by stage"></ul>
         <div class="cta"><button class="primary lg" id="w-data">Connect your data</button><button class="lg" id="w-try">Try a what-if</button></div>
       </div>

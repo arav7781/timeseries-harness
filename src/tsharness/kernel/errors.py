@@ -48,6 +48,11 @@ class ConnectorError(HarnessError):
     code = "CONNECTOR_ERROR"
 
 
+# import name -> what to pip install, where they differ
+PIP_NAME = {"psycopg": "'psycopg[binary]'", "snowflake": "'snowflake-connector-python[pandas]'", "google": "google-cloud-bigquery",
+            "databricks": "databricks-sql-connector", "MySQLdb": "pymysql", "sqlalchemy": "sqlalchemy"}
+
+
 class MissingExtra(HarnessError):
     """A plugin needs an optional dependency that is not installed."""
 
@@ -56,5 +61,5 @@ class MissingExtra(HarnessError):
     def __init__(self, package: str, extra: str):
         super().__init__(
             f"Optional dependency '{package}' is not installed. Install it with: "
-            f"uv pip install 'tsharness[{extra}]'  (or pip install 'tsharness[{extra}]')"
+            f"uv pip install {PIP_NAME.get(package, package)}  (or every '{extra}' driver: uv pip install -e '.[{extra}]' in the project folder)"
         )

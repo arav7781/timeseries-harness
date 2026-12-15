@@ -257,7 +257,7 @@ class NetworkPlugin(Plugin):
             ref_po: str | None = None
             status: str | None = None
             doc_id: str | None = Field(default=None, description="Return one document with its lines")
-            limit: int = 30
+            limit: int = Field(default=30, ge=1, le=500)
 
         @tool("list_documents", risk=Risk.READ, concurrency_safe=True)
         def list_documents(args: ListDocArgs, run: ToolRunContext) -> ToolResult:

@@ -20,6 +20,7 @@ from tsharness.kernel.context import Context
 from tsharness.kernel.effects import Disposer
 from tsharness.kernel.plugin import Plugin
 from tsharness.scheduler.databricks import DatabricksJobsBackend
+from tsharness.scheduler.incidents import on_approval_requested, on_tool_result
 from tsharness.scheduler.service import JobAction, JobService, JobSpec
 
 
@@ -72,6 +73,8 @@ class SchedulerPlugin(Plugin):
         if config.databricks:
             ctx.track(svc.register_backend(DatabricksJobsBackend()))
         ctx.provide("jobs", svc)
+        ctx.track(ctx.events.on("tool/result", on_tool_result, owner=self.name))  # job run monitoring (see scheduler.incidents)
+        ctx.track(ctx.events.on("approval/requested", on_approval_requested, owner=self.name))  # "waiting for approval" on the job
         lock = _RunLock(root / "scheduler.lock")
         svc.runner = "off"  # type: ignore[attr-defined]
 

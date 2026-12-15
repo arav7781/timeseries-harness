@@ -52,7 +52,7 @@ def cfg_env_var(plugin_id: str, path: str) -> str:
     return f"TSH_CFG_SECRET_{clean(plugin_id)}__{clean(path)}"
 
 
-SECRET_NAME_RE = re.compile(r"(^|_)(api_?key|secret|token|password|passwd|private_key|access_key|client_secret)$", re.I)
+SECRET_NAME_RE = re.compile(r"(^|_)(api_?key|secret|token|password|passwd|private_key|access_key|client_secret|webhook_url)$", re.I)
 
 
 class SettingsStore:

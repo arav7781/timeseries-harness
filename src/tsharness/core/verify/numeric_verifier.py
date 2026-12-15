@@ -3,7 +3,7 @@
 Guards against the classic failure of LLM forecasting assistants: fluent narratives with invented figures.
 A claimed number is *verified* if some number in the evidence corpus matches it within display precision
 (``12.3%`` matches 0.1234 or 12.31; ``11.0k`` matches 11,024). Trivial numbers (small counts, years, dates)
-are ignored.
+are ignored, and so is the fixed scale a score is read against (the ``100`` in ``97/100`` or ``97 out of 100``).
 """
 
 from __future__ import annotations
@@ -20,6 +20,12 @@ _DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?)?\b")
 _MONTH = r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?"
 _WDATE = re.compile(rf"\b{_MONTH}\s+\d{{1,2}}(?:st|nd|rd|th)?\b|\b\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTH}(?![a-z])")
 _HANDLE = re.compile(r"\b[a-z]{2,3}_[0-9a-f]{6,}\b")
+# a score or rating written against a fixed scale ("DQ 97/100", "4.5/5", "8 out of 10"): the scale is a unit, not a
+# claimed quantity, so only the numerator is checked. Other denominators ("136/139 items") are real counts and stay
+# claims, and a denominator that continues into a date or number ("3/10/2016", "5/100.5", "1/100k") is left alone.
+_SCALE_DENOMINATOR = re.compile(
+    r"(?<![\w.,/])(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?:\s*/\s*|\s+out\s+of\s+)(?:5|10|100|1000)(?![\w/]|[.,]\d|\s?%)"
+)
 _NUM = re.compile(
     r"(?<![\w.])(?P<sign>[-+−])?(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?P<suffix>\s?(?:%|[kKMB]\b|pp\b))?"
 )
@@ -53,6 +59,7 @@ def extract_claims(text: str) -> list[Claim]:
     text = _DATE.sub(" ", text)
     text = _WDATE.sub(" ", text)
     text = _HANDLE.sub(" ", text)
+    text = _SCALE_DENOMINATOR.sub(lambda m: m.group("num"), text)
     out: list[Claim] = []
     for m in _NUM.finditer(text):
         raw = m.group("num")

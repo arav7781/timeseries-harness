@@ -29,6 +29,9 @@ def F(key: str, label: str, *, type: str = "text", required: bool = False, secre
 
 
 def _has(mod: str) -> bool:
+    """``pkg``, ``pkg:attr`` (the module has that attribute) or ``a|b`` (either one will do)."""
+    if "|" in mod:
+        return any(_has(m) for m in mod.split("|"))
     try:
         if ":" in mod:
             m, attr = mod.split(":", 1)
@@ -67,7 +70,7 @@ PROVIDERS: list[dict[str, Any]] = [
     {
         "id": "s3", "kind": "files", "label": "Amazon S3", "group": "Cloud storage", "badge": "S3", "color": "#e25444",
         "summary": "CSV / Parquet files and partitioned datasets in a bucket (also MinIO, R2).",
-        "requires": [["s3fs", "uv sync --extra aws"]],
+        "requires": [["s3fs", "uv pip install s3fs"]],
         "fields": [
             F("bucket", "Bucket", required=True, placeholder="my-bucket"),
             F("prefix", "Prefix", placeholder="exports/sales"),
@@ -83,7 +86,7 @@ PROVIDERS: list[dict[str, Any]] = [
     {
         "id": "gcs", "kind": "files", "label": "Google Cloud Storage", "group": "Cloud storage", "badge": "GCS", "color": "#4285f4",
         "summary": "Files and partitioned datasets in a GCS bucket.",
-        "requires": [["gcsfs", "uv sync --extra gcp"]],
+        "requires": [["gcsfs", "uv pip install gcsfs"]],
         "fields": [
             F("bucket", "Bucket", required=True), F("prefix", "Prefix"), F("project", "Project ID"),
             F("auth", "Authentication", type="select", required=True, default="default",
@@ -106,7 +109,7 @@ PROVIDERS: list[dict[str, Any]] = [
     {
         "id": "databricks", "kind": "databricks", "label": "Databricks", "group": "Lakehouse & warehouses", "badge": "DBX", "color": "#ff3621",
         "summary": "SQL warehouse + Unity Catalog: Delta tables, time travel, MERGE write-back.",
-        "requires": [["databricks.sql", "uv sync --extra databricks"]],
+        "requires": [["databricks.sql", "uv pip install databricks-sql-connector databricks-sdk"]],
         "fields": [
             F("server_hostname", "Server hostname", required=True, placeholder="adb-123456789.12.azuredatabricks.net"),
             F("http_path", "HTTP path", required=True, placeholder="/sql/1.0/warehouses/abc123"),
@@ -122,7 +125,7 @@ PROVIDERS: list[dict[str, Any]] = [
     {
         "id": "snowflake", "kind": "snowflake", "label": "Snowflake", "group": "Lakehouse & warehouses", "badge": "SF", "color": "#29b5e8",
         "summary": "Snowflake warehouse: SQL reads, write_pandas, MERGE, time travel.",
-        "requires": [["snowflake.connector", "uv sync --extra snowflake"]],
+        "requires": [["snowflake.connector", "uv pip install 'snowflake-connector-python[pandas]'"]],
         "fields": [
             F("account", "Account", required=True, placeholder="xy12345.west-europe.azure"), F("user", "User", required=True),
             F("auth", "Authentication", type="select", required=True, default="password",
@@ -135,13 +138,13 @@ PROVIDERS: list[dict[str, Any]] = [
     {
         "id": "bigquery", "kind": "bigquery", "label": "Google BigQuery", "group": "Lakehouse & warehouses", "badge": "BQ", "color": "#669df6",
         "summary": "BigQuery datasets with application-default credentials.",
-        "requires": [["google.cloud.bigquery", "uv sync --extra gcp"]],
+        "requires": [["google.cloud.bigquery", "uv pip install google-cloud-bigquery db-dtypes"]],
         "fields": [F("project", "Project ID", required=True), F("dataset", "Dataset"), F("location", "Location", placeholder="EU")],
     },
     {
         "id": "athena", "kind": "athena", "label": "AWS Athena", "group": "Lakehouse & warehouses", "badge": "ATH", "color": "#8c4fff",
         "summary": "Glue catalog tables over S3 (read-only).",
-        "requires": [["pyathena", "uv sync --extra aws"]],
+        "requires": [["pyathena", "uv pip install pyathena"]],
         "fields": [F("s3_staging_dir", "Query results location", required=True, placeholder="s3://my-athena-results/"),
                    F("region_name", "Region", placeholder="eu-west-1"), F("work_group", "Workgroup"),
                    F("schema_name", "Database", default="default"), F("profile_name", "AWS profile", advanced=True)],
@@ -149,7 +152,7 @@ PROVIDERS: list[dict[str, Any]] = [
     {
         "id": "postgres", "kind": "postgres", "label": "PostgreSQL", "group": "Databases", "badge": "PG", "color": "#336791",
         "summary": "Postgres (also Azure Database for PostgreSQL, Aurora, Supabase).",
-        "requires": [["sqlalchemy", "uv sync --extra sql"], ["psycopg", "uv sync --extra sql"]],
+        "requires": [["sqlalchemy", "uv pip install sqlalchemy"], ["psycopg", "uv pip install 'psycopg[binary]'"]],
         "fields": [F("host", "Host", required=True), F("port", "Port", type="number", default=5432), F("database", "Database", required=True),
                    F("username", "User", required=True), F("password", "Password", secret=True), F("schema", "Schema", placeholder="public"),
                    F("sslmode", "SSL", type="select", default="prefer", options=[("prefer", "prefer"), ("require", "require"), ("disable", "disable")], advanced=True)],
@@ -157,23 +160,24 @@ PROVIDERS: list[dict[str, Any]] = [
     {
         "id": "mysql", "kind": "mysql", "label": "MySQL / MariaDB", "group": "Databases", "badge": "MY", "color": "#00758f",
         "summary": "MySQL, MariaDB, Azure Database for MySQL.",
-        "requires": [["sqlalchemy", "uv sync --extra sql"], ["pymysql", "uv sync --extra sql"]],
+        "requires": [["sqlalchemy", "uv pip install sqlalchemy"], ["pymysql", "uv pip install pymysql"]],
         "fields": [F("host", "Host", required=True), F("port", "Port", type="number", default=3306), F("database", "Database", required=True),
                    F("username", "User", required=True), F("password", "Password", secret=True)],
     },
     {
         "id": "mssql", "kind": "mssql", "label": "Azure SQL / Synapse / SQL Server", "group": "Databases", "badge": "SQL", "color": "#a4373a",
         "summary": "Azure SQL Database, Synapse dedicated pools and SQL Server.",
-        "requires": [["sqlalchemy", "uv sync --extra sql"], ["pyodbc", "uv pip install pyodbc  (+ Microsoft ODBC Driver 18)"]],
+        "requires": [["sqlalchemy", "uv pip install sqlalchemy"], ["pymssql|pyodbc", "uv pip install pymssql"]],
         "fields": [F("host", "Server", required=True, placeholder="myserver.database.windows.net"), F("port", "Port", type="number", default=1433),
                    F("database", "Database", required=True), F("username", "User", required=True), F("password", "Password", secret=True),
                    F("schema", "Schema", placeholder="dbo"),
-                   F("odbc_driver", "ODBC driver", default="ODBC Driver 18 for SQL Server", advanced=True)],
+                   F("odbc_driver", "ODBC driver", default="ODBC Driver 18 for SQL Server", advanced=True,
+                     help="Used when pyodbc and this driver are installed (needed for some Entra ID setups); otherwise pymssql connects")],
     },
     {
         "id": "redshift", "kind": "redshift", "label": "Amazon Redshift", "group": "Databases", "badge": "RS", "color": "#205b98",
         "summary": "Redshift clusters and serverless workgroups.",
-        "requires": [["sqlalchemy", "uv sync --extra sql"], ["psycopg", "uv sync --extra sql"]],
+        "requires": [["sqlalchemy", "uv pip install sqlalchemy"], ["psycopg", "uv pip install 'psycopg[binary]'"]],
         "fields": [F("host", "Endpoint", required=True), F("port", "Port", type="number", default=5439), F("database", "Database", required=True),
                    F("username", "User", required=True), F("password", "Password", secret=True), F("schema", "Schema", placeholder="public")],
     },
@@ -193,12 +197,28 @@ def provider(pid: str) -> dict[str, Any]:
 
 def driver_status(spec: dict[str, Any]) -> dict[str, Any]:
     missing = [(m, hint) for m, hint in spec.get("requires", []) if not _has(m)]
-    hints = sorted({h for _, h in missing})
-    return {"installed": not missing, "missing": [m.split(":")[0] for m, _ in missing], "install": " ; ".join(hints)}
+    pip, other = [], []
+    for _, h in missing:  # one `uv pip install a b` for every pip hint (additive: it never removes other drivers)
+        bucket, item = (pip, h.removeprefix("uv pip install ")) if h.startswith("uv pip install ") else (other, h)
+        if item not in bucket:
+            bucket.append(item)
+    hints = ([f"uv pip install {' '.join(pip)}"] if pip else []) + other
+    return {"installed": not missing, "missing": [m.split(":")[0].replace("|", " or ") for m, _ in missing], "install": " ; ".join(hints)}
 
 
 def catalog() -> list[dict[str, Any]]:
+    importlib.invalidate_caches()  # a driver installed while the server runs is found without a restart
     return [{**p, "driver": driver_status(p)} for p in PROVIDERS]
+
+
+def odbc_ready(driver: str) -> bool:
+    """pyodbc imports (it needs unixODBC) and the named Microsoft ODBC driver is registered."""
+    try:
+        import pyodbc  # type: ignore[import-not-found]
+
+        return driver in pyodbc.drivers()
+    except Exception:  # noqa: BLE001 - missing module or missing libodbc
+        return False
 
 
 def secret_keys(spec: dict[str, Any]) -> set[str]:
@@ -255,13 +275,15 @@ def build_config(spec: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]
     if pid in ("bigquery", "athena"):
         return {"kind": kind, **v}
     if pid in ("postgres", "mysql", "mssql", "redshift"):
+        odbc = v.get("odbc_driver") or "ODBC Driver 18 for SQL Server"
+        use_odbc = pid == "mssql" and odbc_ready(odbc)  # else pymssql, which bundles its own TDS client
         driver = {"postgres": "postgresql+psycopg", "redshift": "postgresql+psycopg", "mysql": "mysql+pymysql",
-                  "mssql": "mssql+pyodbc"}[pid]
+                  "mssql": "mssql+pyodbc" if use_odbc else "mssql+pymssql"}[pid]
         query: dict[str, str] = {}
         if pid in ("postgres", "redshift"):
             query["sslmode"] = v.get("sslmode") or ("require" if pid == "redshift" else "prefer")
-        if pid == "mssql":
-            query.update(driver=v.get("odbc_driver") or "ODBC Driver 18 for SQL Server", Encrypt="yes")
+        if use_odbc:
+            query.update(driver=odbc, Encrypt="yes")
         out = {"kind": kind, "drivername": driver, "host": v.get("host"), "port": v.get("port"), "database": v.get("database"),
                "username": v.get("username"), "password": v.get("password"), "query": query}
         if v.get("schema"):
