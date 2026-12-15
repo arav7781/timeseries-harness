@@ -17,3 +17,4 @@ secrets.env
 *.pem
 *.key
 .DS_Store
+/lakehouse/

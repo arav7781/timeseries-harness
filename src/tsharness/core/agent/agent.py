@@ -8,7 +8,8 @@ Loop per step:
   -> stream from the LLM (``agent/delta`` events for live UIs) -> log the assistant message
   -> run tool calls (concurrency-safe ones in parallel) -> log every tool_result -> next step.
 At turn end the final text is checked by the numeric verifier; in strict mode the agent gets one chance to
-revise any number it cannot trace to a tool result.
+revise any number it cannot trace to a tool result. The revision streams on ``agent/delta`` like any step, so
+``agent/revision`` is emitted first: a live view must drop the answer it streamed so far, not append the new one.
 """
 
 from __future__ import annotations
@@ -339,6 +340,9 @@ class AgentManager:
                     "level": "warning",
                 },
             )
+            # the rewrite replaces the answer already streamed; without this marker every agent/delta listener
+            # (web UI, CLI) runs the rewrite on after the original, the whole answer twice
+            await self.ctx.events.emit("agent/revision", session.id, d.name, list(rep.unverified))
             msg = await self._step(session, d, system, [], result)
             session.append("assistant_message", {"text": msg.text, "tool_calls": [], "model": msg.model, "usage": msg.usage, "revision": True,
                                                  **({"provider_state": msg.provider_state} if msg.provider_state else {})})

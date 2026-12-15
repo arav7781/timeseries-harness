@@ -1,0 +1,22 @@
+# keep the build context small and free of local state and secrets
+.git
+.venv
+.tsh
+.env
+.env.*
+**/secrets.env
+*.pem
+*.key
+tsh.yaml
+data
+examples/data
+lakehouse
+docs/assets
+tests
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+.mypy_cache
+dist
+.DS_Store

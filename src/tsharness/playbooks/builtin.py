@@ -91,8 +91,9 @@ async def weekly_forecast(run: PlaybookRun, p: WeeklyParams) -> dict[str, Any]:
                            issues_handle=dq2["issues_handle"])
         out["gold"] = g
     if p.report:
-        rp = await run.call("build_report", "explainable HTML/Markdown run report", optional=True, title=f"Planning run {run.run_id}",
-                            handles={k: v for k, v in out.items() if isinstance(v, str) and k.endswith("handle")})
+        rp = await run.call("build_report", "explainable Markdown run report", optional=True, title=f"Planning run {run.run_id}",
+                            handles={k: v for k, v in out.items() if isinstance(v, str) and k.endswith("handle")},
+                            summary={k: v for k, v in out.items() if not k.endswith("handle")})
         out["report_handle"] = rp.get("report_handle")
     return out
 

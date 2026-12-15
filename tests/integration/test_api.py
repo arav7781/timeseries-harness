@@ -138,6 +138,9 @@ def test_api_demo_views_and_chat(client):
     assert len({r["region"] for r in ch["data"]}) <= 8
     bar = tool("visualize", source="plan:policy", chart="hbar", x="status", y="recommended_order", agg="sum", title="Orders by status")
     assert sum(r["recommended_order"] for r in bar["data"]) == pytest.approx(o["last_run"]["kpis"]["inventory"]["total_recommended_order_units"], rel=1e-6)
+    one = c.post("/api/tools/visualize", json={"source": "plan:policy", "chart": "hbar", "x": "status", "y": "recommended_order", "agg": "sum",
+                                               "filter": {"status": bar["data"][0]["status"]}, "title": "One status"}).json()
+    assert one["is_error"] and "one-bar chart" in json.dumps(one)  # a single bar says nothing: the agent is told to state the number
     tb = tool("visualize", source="plan:policy", chart="table", x="status", y="safety_stock", title="Safety stock by status")
     assert len(tb["data"]) == len({r["status"] for r in tb["data"]}) <= 4
     raw = tool("visualize", source="plan:policy", chart="table", x="unique_id", y=["status", "safety_stock"], agg=None, title="Raw")

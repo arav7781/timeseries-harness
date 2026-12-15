@@ -32,7 +32,10 @@ async def test_weekly_forecast_and_medallion_playbooks(make_harness, tmp_path):
     tools_run = [s["tool"] for s in out["steps"]]
     assert tools_run[:4] == ["load_dataset", "load_table", "dq_check", "dq_autofix"]
     assert "compute_inventory_policy" in tools_run and "scan_exceptions" in tools_run
-    assert all(s["status"] == "ok" for s in out["steps"] if s["tool"] != "build_report")
+    assert all(s["status"] == "ok" for s in out["steps"]), [(s["tool"], s["status"]) for s in out["steps"] if s["status"] != "ok"]
+    assert tools_run[-1] == "build_report" and r["report_handle"]
+    report = hx.ctx.artifacts.get_text(r["report_handle"])
+    assert report.startswith("# Planning run") and "## Headline" in report and "## Where each number comes from" in report
     assert any(e["status"] == "running" for e in events) and any(e["status"] == "ok" for e in events)
 
     # a step failure stops the run and is reported, not raised

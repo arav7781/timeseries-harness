@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from tsharness.kernel.errors import HarnessError
 from tsharness.scheduler.cron import Schedule, ScheduleError
+from tsharness.scheduler.incidents import CURRENT_RUN, RunMonitor
 
 ID_RE = re.compile(r"[^a-z0-9]+")
 
@@ -218,6 +219,7 @@ class JobService:
         self.tick_s = tick_s
         self._next: dict[str, datetime] = {}
         self._running: set[str] = set()
+        self._monitors: dict[str, RunMonitor] = {}
         self._task: asyncio.Task[Any] | None = None
         self._tasks: set[asyncio.Task[Any]] = set()
         self.register_backend(LocalBackend())
@@ -293,6 +295,9 @@ class JobService:
         d["what"] = job.action.describe()
         d["target_label"] = self.backends[job.target].label if job.target in self.backends else job.target
         d["running"] = job.id in self._running
+        if job.id in self._monitors:
+            m = self._monitors[job.id]
+            d["live"] = {"run_id": m.run_id, "calls": m.n, "failed": m.failed, "last": m.last["tool"] if m.last else None, "waiting": m.waiting}
         if runs:
             d["runs"] = self.store.runs(job.id, runs)
         return d
@@ -375,6 +380,9 @@ class JobService:
         self.ctx.events.emit_nowait("job/started", {"actor": who, **entry, "name": job.name})
         t0 = time.time()
         a = job.action
+        # every tool call made while this run is in progress (playbook steps, the agent's calls) is credited to it
+        monitor = self._monitors[job.id] = RunMonitor(job.id, job.name, run_id, emit=self.ctx.events.emit_nowait)
+        token = CURRENT_RUN.set(monitor)
         try:
             if a.playbook:
                 out = await self.ctx.playbooks.run(a.playbook, a.params, agent=who)
@@ -386,7 +394,7 @@ class JobService:
                              result=_headline(res.summary))
             elif a.code:
                 res = await asyncio.to_thread(run_code_locally, a.code, self.store.root, job, run_id)
-                entry.update(status="ok" if res["exit_code"] == 0 else "failed", result={k: res[k] for k in ("exit_code", "output_tail")},
+                entry.update(status="ok" if res["exit_code"] == 0 else "failed", result={k: res[k] for k in ("exit_code", "output_tail", "log")},
                              error=None if res["exit_code"] == 0 else (res.get("error") or res["output_tail"][-300:]))
             else:
                 s = self.ctx.sessions.create(agent=a.agent or "copilot", title=f"Scheduled: {job.name}")
@@ -395,11 +403,21 @@ class JobService:
         except Exception as e:  # noqa: BLE001 - a failing job is recorded, never fatal to the harness
             entry.update(status="failed", error=f"{type(e).__name__}: {e}")
         finally:
+            CURRENT_RUN.reset(token)
             self._running.discard(job.id)
-        entry.update(finished=iso(now_utc()), seconds=round(time.time() - t0, 1))
+            self._monitors.pop(job.id, None)
+        entry.update(finished=iso(now_utc()), seconds=round(time.time() - t0, 1), tools=monitor.brief())
+        if self.ctx.has("incidents"):
+            try:
+                inc = await self.ctx.incidents.on_run(job, entry, monitor)
+                if inc:
+                    entry.update(incident_id=inc["id"], incident_severity=inc["severity"])
+            except Exception as e:  # noqa: BLE001 - incident handling must never lose the run record
+                entry["incident_error"] = f"{type(e).__name__}: {e}"
         self.store.log_run(entry)
         if job.id in self.store.jobs:
-            job.last_run = {k: entry.get(k) for k in ("run_id", "status", "started", "finished", "seconds", "error", "trigger")}
+            job.last_run = {k: entry.get(k) for k in ("run_id", "status", "started", "finished", "seconds", "error", "trigger", "incident_id")}
+            job.last_run["tools"] = {k: entry["tools"][k] for k in ("calls", "failed")}
             self.store.save()
         self.ctx.events.emit_nowait("job/finished", {"actor": who, **entry, "name": job.name})
         return entry

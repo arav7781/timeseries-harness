@@ -29,9 +29,11 @@ function closeSettings() {
 window.openSettings = openSettings;
 
 async function refreshSettings() {
+  $("#dbody").classList.remove("still"); // a tab or view change fades in (see jobsRender)
   try {
     if (S.tab === "schedules") { $("#dbody").innerHTML = `<div class="testing"><span class="spin"></span> Loading schedules…</div>`; await window.Schedules.refresh(); return window.Schedules.render(); }
     if (S.tab === "models") { if (!window.Models) return; await window.Models.refresh(); return window.Models.render(); }
+    if (S.tab === "deploy") { window.Deploy.open(); window.Deploy.render(); await window.Deploy.refresh(); return window.Deploy.render(); }
     if (S.tab === "plugins") S.plugins = await api("/api/settings/plugins");
     else {
       if (!S.providers) { const p = await api("/api/settings/providers"); S.providers = p.providers; S.groups = p.groups; }
@@ -47,8 +49,10 @@ function renderSettings() {
   const body = $("#dbody");
   const key = [S.tab, S.view, S.browse?.name, S.browse?.prefix, S.preview?.object].join("|");
   if (key !== S._key) { body.scrollTop = 0; S._key = key; }
+  body.classList.remove("still");
   if (S.tab === "schedules") return window.Schedules.render();
   if (S.tab === "models") return window.Models.render();
+  if (S.tab === "deploy") return window.Deploy.render();
   if (S.tab === "plugins" && window.PluginConfig?.active()) { body.innerHTML = PluginConfig.html(); PluginConfig.bind(); return; }
   if (S.tab === "plugins") { body.innerHTML = pluginsHtml(); bindPlugins(); return; }
   const views = { list: listHtml, pick: pickHtml, form: formHtml, browse: browseHtml, preview: previewHtml };
@@ -121,8 +125,9 @@ function formHtml() {
   const r = S.result;
   return `<div class="crumbs"><a data-act="${F.editing ? "home" : "add"}">← ${F.editing ? "Connections" : "Data sources"}</a></div>
     <div class="dsec-h">${logo(p)}<div><h3>${esc(p.label)}</h3><div class="muted small">${esc(p.summary)}</div></div></div>
-    ${p.driver.installed ? "" : `<div class="banner warn">▲ <div><b>Driver not installed</b> (${esc(p.driver.missing.join(", "))}). Install it, then restart the server:
-      <div class="mono" style="margin-top:3px">${esc(p.driver.install)}</div>You can save the connection now; it works after the restart.</div></div>`}
+    ${p.driver.installed ? "" : `<div class="banner warn">▲ <div><b>Driver not installed</b> (${esc(p.driver.missing.join(", "))}). Install it on the server machine:
+      <div class="mono" style="margin-top:3px">${esc(p.driver.install)}</div>Run it in the project folder, then press Check again (no restart needed). You can save the connection now.</div>
+      <button data-act="recheck">Check again</button></div>`}
     <div class="form">
       ${p.paste === "abfss" ? `<div class="paste"><input class="in" id="paste" placeholder="Paste a URL: abfss://container@account.dfs.core.windows.net/folder or https://account.blob.core.windows.net/container/folder"><button data-act="paste">Fill</button></div>` : ""}
       <div class="fgrid">
@@ -314,6 +319,11 @@ function bindConnections() {
 }
 async function connAction(act, name) {
   if (act === "home") { S.view = "list"; return refreshSettings(); }
+  if (act === "recheck") {
+    readForm(); S.providers = null; await refreshSettings();
+    const p = prov(S.form.provider);
+    return toast(p.driver.installed ? "Driver found: ready to use" : "Still not installed", 3000);
+  }
   if (act === "add") { S.view = "pick"; return renderSettings(); }
   if (act === "adv") { readForm(); S.form.advanced = !S.form.advanced; return renderSettings(); }
   if (act === "paste") {

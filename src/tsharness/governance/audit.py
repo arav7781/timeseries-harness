@@ -84,7 +84,7 @@ class AuditLog:
         out = [r for r in self._records if (actor is None or r["actor"] == actor or r["actor"].startswith(actor))
                and (action is None or r["action"].startswith(action)) and (target is None or r.get("target") == target)
                and (since is None or r["ts"] >= since)]
-        return out[-limit:]
+        return out[-limit:] if limit > 0 else []  # [-0:] would be every record
 
     def stats(self) -> dict[str, Any]:
         by_actor: dict[str, int] = {}

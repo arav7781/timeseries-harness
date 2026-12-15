@@ -1,0 +1,9 @@
+apiVersion: v2
+name: timeseries-harness
+description: TimeSeries Harness, the agentic forecasting and planning harness for supply chain, on your own cluster.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords: [forecasting, supply-chain, planning, agent, time-series]
+home: https://github.com/arav7781/timeseries-harness
+sources: [https://github.com/arav7781/timeseries-harness]

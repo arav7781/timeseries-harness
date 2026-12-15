@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import asyncio
 import io
+import re
 import time
 from pathlib import Path
 from typing import Any
 
 from fastapi import Body, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from tsharness.interfaces.common import dumps, jsonable, plugin_table
@@ -33,10 +34,10 @@ VISUAL_TOOLS = {"present", "visualize", "draw_diagram", "run_scenario", "assess_
 class EventHub:
     """Fan-out of harness events to SSE subscribers (thread-safe: listeners may fire in tool worker threads)."""
 
-    EVENTS = ("playbook/start", "playbook/step", "playbook/end", "tool/result", "agent/delta", "turn/start", "turn/end",
+    EVENTS = ("playbook/start", "playbook/step", "playbook/end", "tool/result", "agent/delta", "agent/revision", "turn/start", "turn/end",
               "approval/requested", "approval/decided", "case/opened", "case/updated", "object/created", "object/updated",
               "exception/raised", "rule/fired", "artifact/created", "demo/step", "turn/error", "tools/pre-execute",
-              "job/saved", "job/deleted", "job/started", "job/finished")
+              "job/saved", "job/deleted", "job/started", "job/finished", "job/progress", "incident/opened", "incident/updated")
 
     def __init__(self, ctx: Any) -> None:
         self.ctx = ctx
@@ -55,7 +56,8 @@ class EventHub:
             if data is None:
                 return
             msg = dumps({"event": ev, "ts": time.time(), **data})
-            self.recent = (self.recent + [msg])[-300:] if ev != "agent/delta" else self.recent
+            # the stream of one live answer (its text and the reset before a rewrite) is not replayed to a new subscriber
+            self.recent = (self.recent + [msg])[-300:] if ev not in ("agent/delta", "agent/revision") else self.recent
             if self.loop is not None:
                 for q in list(self.subs):
                     self.loop.call_soon_threadsafe(q.put_nowait, msg)
@@ -83,6 +85,9 @@ class EventHub:
             if ch.type not in ("text-delta",):
                 return None
             return {"session_id": sid, "agent": agent, "text": ch.text}
+        if ev == "agent/revision":
+            sid, agent, unverified = a
+            return {"session_id": sid, "agent": agent, "unverified": list(unverified)[:30]}
         if ev == "turn/start":
             s, d = a
             return {"session_id": s.id, "agent": d.name}
@@ -140,9 +145,14 @@ def create_app(h: Any) -> FastAPI:
     from tsharness.interfaces.api.settings_routes import register_settings_routes
 
     register_settings_routes(app, h, ok)
+    from tsharness.interfaces.api.incident_routes import register_incident_routes
     from tsharness.interfaces.api.jobs_routes import register_jobs_routes
 
     register_jobs_routes(app, h, ok)
+    register_incident_routes(app, h, ok)
+    from tsharness.interfaces.api.deploy_routes import register_deploy_routes
+
+    register_deploy_routes(app, h, ok)
 
     # ---- system ----------------------------------------------------------------------------------------------
     @app.get("/api/health")
@@ -564,7 +574,7 @@ def create_app(h: Any) -> FastAPI:
 
         async def gen() -> Any:
             try:
-                for m in hub.recent[-replay:]:
+                for m in (hub.recent[-replay:] if replay > 0 else []):  # replay=0 means none ([-0:] would be all of it)
                     yield f"data: {m}\n\n"
                 while True:
                     if await request.is_disconnected():
@@ -598,8 +608,15 @@ def create_app(h: Any) -> FastAPI:
 
     app.mount("/static", _RevalidatedStatic(directory=WEB), name="static")
 
+    def versioned(m: re.Match[str]) -> str:
+        f = WEB / m.group(2)
+        return f'{m.group(1)}/static/{m.group(2)}?v={f.stat().st_mtime_ns:x}"' if f.is_file() else m.group(0)
+
     @app.get("/")
     def index() -> Any:
-        return FileResponse(WEB / "index.html")
+        # every script and stylesheet URL carries its file's modification time, so a browser never runs a stale copy
+        # of one file next to a fresh copy of another after an update
+        html = re.sub(r'((?:src|href)=")/static/([\w.-]+)"', versioned, (WEB / "index.html").read_text(encoding="utf-8"))
+        return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
     return app

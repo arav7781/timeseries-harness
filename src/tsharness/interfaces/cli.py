@@ -194,6 +194,8 @@ def run(playbook: str = typer.Argument(..., help="weekly-forecast | medallion-re
     def on_step(ev: dict[str, Any]) -> None:
         if ev["status"] == "running":
             console.print(f"[cyan]▶ {ev['n']:>2} {ev['tool']}[/]  {ev.get('why', '')}")
+        elif ev["status"] == "skipped":  # optional step whose plugin is not loaded: no "running" line came before it
+            console.print(f"[yellow]– {ev['n']:>2} {ev['tool']} skipped[/]  {(ev.get('summary') or {}).get('skipped', '')}")
         else:
             col = "green" if ev["status"] == "ok" else "red"
             console.print(f"[{col}]  {ev['status']}[/] in {ev.get('seconds')}s  {', '.join(ev.get('artifacts') or [])}")
@@ -232,6 +234,11 @@ def chat(message: str | None = typer.Argument(None, help="One message (omit for 
             if sid == s.id and ch.type == "text-delta":
                 console.print(ch.text, end="", markup=False, highlight=False)
 
+        def on_revision(sid: str, who: str, unverified: list[str]) -> None:
+            # the rewrite streams next and replaces the answer above; printed text cannot be taken back, so mark the break
+            if sid == s.id:
+                console.print(f"\n\n[yellow]↻ Revised answer[/] [dim](not found in any tool output: {', '.join(unverified[:8])})[/]\n")
+
         def on_result(call: Any, result: Any, run: Any, secs: float) -> None:
             if show_tools and run.session_id == s.id:
                 col = "red" if result.is_error else "green"
@@ -239,6 +246,7 @@ def chat(message: str | None = typer.Argument(None, help="One message (omit for 
                 console.print(f"\n[{col}]⚙ {call.name}[/] ({secs:.1f}s) {brief}")
 
         h.ctx.events.on("agent/delta", on_delta)
+        h.ctx.events.on("agent/revision", on_revision)
         h.ctx.events.on("tool/result", on_result)
         console.print(f"[dim]session {s.id} — agent {agent or s.meta.agent}. Ctrl-D to exit.[/]")
         msgs = [message] if message else None

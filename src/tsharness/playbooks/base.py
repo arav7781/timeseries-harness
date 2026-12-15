@@ -39,6 +39,12 @@ class PlaybookRun:
         args = {k: v for k, v in args.items() if v is not None}
         t0 = time.time()
         step = {"n": len(self.steps) + 1, "tool": tool, "why": why, "args": args, "status": "running"}
+        if optional and tool not in {t.name for t in self.ctx.tools.all()}:
+            # an optional step whose plugin is not loaded is skipped, not failed: no error, no incident
+            step.update(status="skipped", seconds=0.0, artifacts=[], summary={"skipped": f"tool '{tool}' is not loaded in this profile"})
+            self.steps.append(step)
+            self.ctx.events.emit_nowait("playbook/step", {"run_id": self.run_id, "playbook": self.playbook, **step})
+            return {}
         self.ctx.events.emit_nowait("playbook/step", {"run_id": self.run_id, "playbook": self.playbook, **step})
         res = await self.ctx.tools.invoke(tool, args, session=None, agent=self.agent)
         step.update(status="error" if res.is_error else "ok", seconds=round(time.time() - t0, 2),

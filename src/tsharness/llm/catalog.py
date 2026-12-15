@@ -8,6 +8,7 @@ Like the data-source catalog it is data: the web UI renders every form from it, 
 
 from __future__ import annotations
 
+import importlib
 from typing import Any
 
 from tsharness.connectors.catalog import F, driver_status
@@ -37,7 +38,7 @@ LLM_PROVIDERS: list[dict[str, Any]] = [
     # ---------------------------------------------------------------------------------------------- model labs
     {"id": "anthropic", "protocol": "anthropic", "label": "Anthropic Claude", "group": "Model labs", "color": "#d97757", "mark": "An",
      "summary": "Claude through the native Messages API: adaptive thinking, tool use, prompt caching.",
-     "requires": [["anthropic", "uv sync --extra anthropic"]], "keys_url": "https://console.anthropic.com/settings/keys",
+     "requires": [["anthropic", "uv pip install anthropic"]], "keys_url": "https://console.anthropic.com/settings/keys",
      "fields": [
          F("auth", "Sign-in", type="select", required=True, default="api_key",
            options=[("api_key", "API key"), ("environment", "This machine (ANTHROPIC_API_KEY or `ant auth login`)")]),
@@ -70,7 +71,7 @@ LLM_PROVIDERS: list[dict[str, Any]] = [
     # ---------------------------------------------------------------------------------------------- cloud platforms
     {"id": "azure_openai", "protocol": "openai", "label": "Azure OpenAI", "group": "Cloud platforms", "color": "#0089d6", "mark": "Az", "brand": "adls",
      "summary": "Your own deployments in Azure OpenAI / Azure AI Foundry.",
-     "requires_by_auth": {"azure_ad": [["azure.identity", "uv sync --extra azure"]]},
+     "requires_by_auth": {"azure_ad": [["azure.identity", "uv pip install azure-identity"]]},
      "fields": [
          F("endpoint", "Endpoint", required=True, placeholder="https://my-resource.openai.azure.com", help="Keys and Endpoint page of the resource"),
          F("auth", "Sign-in", type="select", required=True, default="api_key",
@@ -80,9 +81,9 @@ LLM_PROVIDERS: list[dict[str, Any]] = [
          F("api_version", "API version", default="2024-10-21", advanced=True, placeholder="2024-10-21"),
          MAX_TOKENS,
      ]},
-    {"id": "vertex_ai", "protocol": "openai", "label": "Google Vertex AI", "group": "Cloud platforms", "color": "#34a853", "mark": "Vx",
+    {"id": "vertex_ai", "protocol": "openai", "label": "Google Vertex AI", "group": "Cloud platforms", "color": "#4285f4", "mark": "Vx",
      "summary": "Gemini and partner models in your GCP project, signed in with Application Default Credentials.",
-     "requires": [["google.auth", "uv sync --extra gcp"]],
+     "requires": [["google.auth", "uv pip install google-auth"]],
      "fields": [
          F("project", "Project ID", required=True, placeholder="my-gcp-project"),
          F("location", "Location", default="global", placeholder="global", help="global, or a region such as us-central1"),
@@ -161,6 +162,7 @@ def llm_provider(pid: str) -> dict[str, Any]:
 
 
 def llm_catalog() -> list[dict[str, Any]]:
+    importlib.invalidate_caches()  # a driver installed while the server runs is found without a restart
     return [{**p, "driver": driver_status(p)} for p in LLM_PROVIDERS]
 
 

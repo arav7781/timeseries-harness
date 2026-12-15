@@ -7,9 +7,28 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 // a provider's logo (logos.js) in its brand colour; a folder for local files and a delta for Delta Lake, which have no mark
 const MARK_FALLBACK = { local: ["#a3acb9", '<path d="M2.5 6.5a2 2 0 0 1 2-2h4.2l2.1 2.4h8.7a2 2 0 0 1 2 2v9.6a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>'],
   delta: ["#2ec7ea", '<path d="M12 3.2 21.4 19.6H2.6z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M7.4 15.6c1.6-1.6 3.1-1.6 4.6 0s3 1.6 4.6 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'] };
+let bmSeq = 0;
+// one path in the mark's colour, or several paths with their own fills, opacities and gradients (multi-colour logos)
+function bmPaths(m) {
+  const ev = (p) => (p.ev ? ' fill-rule="evenodd" clip-rule="evenodd"' : "");
+  if (!m.paths) return `<path fill="currentColor"${ev(m)} d="${m.d}"/>`;
+  const uid = `bmg${++bmSeq}_`;
+  let defs = "";
+  const body = m.paths.map((p, i) => {
+    let fill = p.c || "currentColor";
+    if (p.g) {
+      const [x1, y1, x2, y2, stops] = p.g;
+      defs += `<linearGradient id="${uid}${i}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">`
+        + stops.map(([o, c, a]) => `<stop offset="${o}" stop-color="${c}" stop-opacity="${a}"/>`).join("") + "</linearGradient>";
+      fill = `url(#${uid}${i})`;
+    }
+    return `<path fill="${fill}"${p.o != null ? ` fill-opacity="${p.o}"` : ""}${ev(p)} d="${p.d}"/>`;
+  }).join("");
+  return (defs ? `<defs>${defs}</defs>` : "") + body;
+}
 function brandMark(id) {
   const m = (window.BRAND_MARKS || {})[id];
-  if (m) return `<svg class="bm" viewBox="0 0 24 24" style="color:${m.color}" role="img" aria-label="${esc(m.title)}"><path fill="currentColor" d="${m.d}"/></svg>`;
+  if (m) return `<svg class="bm" viewBox="0 0 24 24" style="color:${m.color}" role="img" aria-label="${esc(m.title)}">${bmPaths(m)}</svg>`;
   const f = MARK_FALLBACK[id] || ["#8a8a8a", '<rect x="3.5" y="3.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" stroke-width="1.9"/>'];
   return `<svg class="bm" viewBox="0 0 24 24" style="color:${f[0]}" aria-hidden="true">${f[1]}</svg>`;
 }

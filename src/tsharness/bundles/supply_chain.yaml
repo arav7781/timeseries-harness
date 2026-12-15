@@ -15,7 +15,18 @@ plugins:
       wape_limit: 0.5
   - id: tools.scenarios
     use: tsharness.tools.scenario_tools:ScenarioToolsPlugin
+  - id: tools.report
+    use: tsharness.tools.report_tools:ReportPlugin
   - id: playbooks
     use: tsharness.playbooks.plugin:PlaybooksPlugin
   - id: scheduler
     use: tsharness.tools.scheduler_tools:SchedulerPlugin
+  # Job run monitoring: failed runs / tool calls open incidents; sinks file them (switch on and set up in Plugins)
+  - id: incidents
+    use: tsharness.tools.incident_tools:IncidentsPlugin
+  - id: incidents.azure_devops
+    use: tsharness.tools.incident_tools:AzureDevOpsIncidentsPlugin
+    disabled: true
+  - id: incidents.webhook
+    use: tsharness.tools.incident_tools:WebhookIncidentsPlugin
+    disabled: true

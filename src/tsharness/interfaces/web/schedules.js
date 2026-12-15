@@ -3,7 +3,8 @@
    through its tools (plan_job / schedule_job ...); both use /api/jobs. */
 "use strict";
 
-const J = { view: "list", data: null, form: null, plan: null, busy: false, runs: {}, open: null, confirm: null };
+const J = { view: "list", data: null, form: null, plan: null, busy: false, runs: {}, open: null, confirm: null, inc: null, live: {}, incId: null, incData: null, showResolved: false };
+const SINK_PLUGIN = { azure_devops: "incidents.azure_devops", webhook: "incidents.webhook" };
 const TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } })();
 const PRESETS = [
   ["Mondays 06:00", { cron: "0 6 * * MON" }], ["Weekdays 07:00", { cron: "0 7 * * 1-5" }], ["Daily 02:00", { cron: "0 2 * * *" }],
@@ -13,7 +14,72 @@ const WHAT = [["playbook", "A playbook"], ["tool", "A tool"], ["code", "Job code
 const jwhen = (iso) => { if (!iso) return "—"; const d = new Date(iso); return isNaN(d) ? esc(iso) : d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); };
 
 async function jobsRefresh() {
-  try { J.data = await api("/api/jobs", { timeout: 20000 }); } catch (e) { toast(e.message, 5000); J.data = J.data || { jobs: [], targets: [], playbooks: [], connections: [] }; }
+  const [jobs, inc] = await Promise.allSettled([api("/api/jobs", { timeout: 20000 }), api("/api/incidents?status=all&limit=40", { timeout: 20000 })]);
+  if (jobs.status === "fulfilled") J.data = jobs.value;
+  else { toast(jobs.reason.message, 5000); J.data = J.data || { jobs: [], targets: [], playbooks: [], connections: [] }; }
+  J.inc = inc.status === "fulfilled" ? inc.value : null; // null: the incidents plugin is off
+}
+
+// ------------------------------------------------------------------------------------------------ incidents
+const sevBadge = (s) => badge(s, s === "high" ? "high" : s === "medium" ? "medium" : "low");
+function deliveryHtml(d) {
+  if (d.status === "sent") return d.url ? `<a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.label)}: ${esc(d.ref || "sent")} ↗</a>` : `${esc(d.label)}: ${esc(d.ref || "sent")}`;
+  return `<span class="${d.status === "failed" ? "bad-t" : "muted"}">${esc(d.label)}: ${esc(d.status)}</span>`;
+}
+function sinksLine(sinks) {
+  if (!sinks?.length) return `<span class="muted">Incidents stay here. To file them in <b>Azure DevOps</b> or post them to <b>Slack / Teams</b>, switch on <a data-j="sink-setup" data-id="azure_devops">incidents.azure_devops</a> or <a data-j="sink-setup" data-id="webhook">incidents.webhook</a> in Plugins.</span>`;
+  return `Sent to ${sinks.map((s) => `<span class="sinkc">${esc(s.label)} ${s.configured ? `<a data-j="sink-test" data-id="${esc(s.id)}">test</a>` : `<a data-j="sink-setup" data-id="${esc(s.id)}">set up</a>`}</span>`).join(" ")}`;
+}
+function incidentsHtml() {
+  const I = J.inc;
+  if (!I) return "";
+  const active = I.incidents.filter((i) => i.status !== "resolved"), resolved = I.incidents.filter((i) => i.status === "resolved");
+  const card = (i) => `<div class="icard sev-${esc(i.severity)} ${i.status === "resolved" ? "done" : ""}">
+      <div class="imain"><div class="cn">${sevBadge(i.severity)} <a data-j="inc" data-id="${esc(i.id)}" class="ititle">${esc(i.title)}</a></div>
+        <div class="jmeta"><span>${badge(i.status)}</span><span>job ${esc(i.job_name)}</span><span>${i.occurrences > 1 ? `${i.occurrences}× · ` : ""}last ${jwhen(i.last_seen)}</span>
+          ${(i.deliveries || []).map((d) => `<span>${deliveryHtml(d)}</span>`).join("")}</div></div>
+      <div class="ca"><button data-j="inc" data-id="${esc(i.id)}">Report</button>${i.status === "open" ? `<button data-j="inc-ack" data-id="${esc(i.id)}">Acknowledge</button>` : ""}
+        ${i.status !== "resolved" ? `<button data-j="inc-resolve" data-id="${esc(i.id)}">Resolve</button>` : ""}</div></div>`;
+  return `<div class="dsec incs"><div class="dsec-h"><h3>Incidents</h3>${active.length ? badge(active.some((i) => i.severity === "high") ? "high" : "medium", `${active.length} active`) : badge("ok", "none active")}<span class="spacer"></span>
+      ${resolved.length ? `<a data-j="inc-toggle-resolved">${J.showResolved ? "hide" : "show"} ${resolved.length} resolved</a>` : ""}</div>
+    <p class="muted small" style="margin:0 0 10px">Every tool call a job makes is monitored. A failed run, or a failed call inside one, opens an incident with a report; the same failure again counts on it, and the job's next clean run resolves it. ${sinksLine(I.sinks)}</p>
+    ${active.map(card).join("") || `<div class="empty small">No active incidents: every recent run went through cleanly.</div>`}
+    ${J.showResolved ? resolved.map(card).join("") : ""}</div>`;
+}
+function incidentViewHtml() {
+  const D = J.incData, back = `<div class="crumbs"><a data-j="inc-back">← Schedules</a></div>`;
+  if (!D) return back + `<div class="testing"><span class="spin"></span> Loading the incident…</div>`;
+  const i = D.incident, sinks = J.inc?.sinks || [];
+  const unsent = sinks.filter((s) => s.configured && !(i.deliveries || []).some((d) => d.sink === s.id && d.status === "sent"));
+  return `${back}<div class="dsec-h inc-h">${sevBadge(i.severity)} ${badge(i.status)}<h3>${esc(i.title)}</h3></div>
+    <div class="factions inc-actions">${i.status === "open" ? `<button data-j="inc-ack" data-id="${esc(i.id)}">Acknowledge</button>` : ""}
+      ${i.status !== "resolved" ? `<button class="primary" data-j="inc-resolve" data-id="${esc(i.id)}">Resolve</button>` : `<button data-j="inc-reopen" data-id="${esc(i.id)}">Reopen</button>`}
+      ${unsent.map((s) => `<button data-j="inc-send" data-id="${esc(i.id)}" data-sink="${esc(s.id)}">Send to ${esc(s.label)}</button>`).join("")}
+      <a class="btnlike" href="/api/incidents/${encodeURIComponent(i.id)}/report.md" download>Download report (.md)</a>
+      ${i.session_id ? `<button data-j="inc-session" data-id="${esc(i.session_id)}">Open the agent's conversation</button>` : ""}<span class="spacer"></span>
+      <button data-j="inc-job" data-id="${esc(i.job_id)}">Run the job again</button></div>
+    ${(i.deliveries || []).length ? `<div class="jmeta" style="margin:4px 0 10px">${i.deliveries.map((d) => `<span>${deliveryHtml(d)}${d.error ? ` <span class="muted">(${esc(d.error)})</span>` : ""}</span>`).join("")}</div>` : ""}
+    <div class="inc-report md">${md(D.report_markdown.split("\n").slice(3).join("\n"))}</div>`;
+}
+async function openIncident(id) {
+  J.view = "incident"; J.incId = id; J.incData = null;
+  if (S.tab !== "schedules" || !$("#drawer").classList.contains("open")) openSettings("schedules"); else jobsRender();
+  try { J.incData = await api(`/api/incidents/${encodeURIComponent(id)}`); } catch (e) { toast(e.message, 5000); J.view = "list"; }
+  if (S.tab === "schedules") jobsRender();
+}
+window.openIncident = openIncident;
+document.addEventListener("click", (e) => {
+  const a = e.target.closest && e.target.closest("[data-inc]");
+  if (a) { e.preventDefault(); openIncident(a.dataset.inc); }
+});
+function liveLine(j) {
+  const L = J.live[j.id] || (j.live ? { calls: j.live.calls, failed: j.live.failed, tool: j.live.last, waiting: j.live.waiting } : null);
+  if (!j.running) return "";
+  const W = L && L.waiting;
+  if (W) return `<div class="jlive wait">⏸ waiting for approval: <span class="mono">${esc(W.tool || "a tool")}</span>${W.risk ? ` <span class="tag">${esc(W.risk)}</span>` : ""}
+    · ${L.calls} tool call${L.calls === 1 ? "" : "s"} so far <span class="spacer"></span>
+    ${W.approval_id ? `<button data-j="appr-yes" data-id="${esc(W.approval_id)}" data-job="${esc(j.id)}">Approve</button><button data-j="appr-no" data-id="${esc(W.approval_id)}" data-job="${esc(j.id)}">Reject</button>` : ""}</div>`;
+  return `<div class="jlive"><span class="spin sm"></span> running · ${L ? `${L.calls} tool call${L.calls === 1 ? "" : "s"}${L.failed ? ` · <span class="bad-t">${L.failed} failed</span>` : ""}${L.tool ? ` · last <span class="mono">${esc(L.tool)}</span> ${L.ok === false ? "✕" : L.ok ? "✓" : ""}` : ""}` : "starting…"}</div>`;
 }
 
 // ------------------------------------------------------------------------------------------------ list
@@ -28,7 +94,8 @@ function jobsListHtml() {
       <div class="jmain"><div class="cn">${esc(j.name)} <span class="tag">${esc(j.target_label || j.target)}</span> ${j.enabled ? "" : badge("paused", "paused")} ${j.running ? badge("running", "running") : ""}</div>
         <div class="jwhat">${esc(j.what)}</div>
         <div class="jmeta"><span>🕒 ${esc(j.when || "")}</span>${j.enabled && (j.next_runs || []).length ? `<span>next ${jwhen(j.next_runs[0])}</span>` : ""}
-          <span>last ${last ? badge(last.status) + " " + jwhen(last.started) : "never"}</span>${j.remote?.url ? `<a href="${esc(j.remote.url)}" target="_blank" rel="noopener">Databricks job ↗</a>` : ""}</div></div>
+          <span>last ${last ? badge(last.status) + " " + jwhen(last.started) : "never"}</span>${last?.tools ? `<span>${last.tools.calls} tool call${last.tools.calls === 1 ? "" : "s"}${last.tools.failed ? `, <span class="bad-t">${last.tools.failed} failed</span>` : ""}</span>` : ""}
+          ${last?.incident_id ? `<a data-inc="${esc(last.incident_id)}">incident ↗</a>` : ""}${j.remote?.url ? `<a href="${esc(j.remote.url)}" target="_blank" rel="noopener">Databricks job ↗</a>` : ""}</div>${liveLine(j)}</div>
       <div class="ca"><button data-j="run" data-id="${esc(j.id)}" ${j.running ? "disabled" : ""}>Run now</button>
         <button data-j="toggle" data-id="${esc(j.id)}">${j.enabled ? "Pause" : "Resume"}</button>
         <button data-j="runs" data-id="${esc(j.id)}">${open ? "Hide runs" : "Runs"}</button>
@@ -39,7 +106,7 @@ function jobsListHtml() {
       ${open ? `<div class="jruns">${J.runs[j.id] ? runsTable(J.runs[j.id]) : `<div class="testing"><span class="spin"></span> Reading runs…</div>`}</div>` : ""}
     </div>`;
   }).join("");
-  return `<div class="dsec"><div class="dsec-h"><h3>Scheduled jobs</h3>${runner}<span class="spacer"></span><button class="primary" data-j="new">＋ New schedule</button></div>
+  return `${incidentsHtml()}<div class="dsec"><div class="dsec-h"><h3>Scheduled jobs</h3>${runner}<span class="spacer"></span><button class="primary" data-j="new">＋ New schedule</button></div>
     <p class="muted small" style="margin:0 0 12px">Run a playbook, a tool, job code (Python / PySpark / SQL) or a request to the agent on a schedule: here in this harness,
       or deployed as a <b>Databricks Job</b> through a Databricks connection (it then runs even when this harness is off). You can also just ask the agent.</p>
     ${cards || `<div class="empty">No schedules yet. Try “Mondays 06:00 → weekly_forecast”, or ask the agent: <i>schedule the weekly forecast every Monday at 6 on Databricks</i>.</div>`}</div>`;
@@ -138,8 +205,11 @@ function jobsFormHtml() {
 // ------------------------------------------------------------------------------------------------ render + actions
 function jobsRender() {
   const body = $("#dbody");
-  body.innerHTML = J.view === "form" && J.form && J.data ? jobsFormHtml() : jobsListHtml();
-  $$("[data-j]", body).forEach((el) => el.addEventListener("click", (e) => { e.preventDefault(); jobsAction(el.dataset.j, el.dataset.id); }));
+  // fade in when the view changes; a live refresh of the same view (job/progress events) must not blink
+  const key = `${J.view}|${J.view === "incident" ? J.incId : ""}`;
+  body.classList.toggle("still", key === J._rkey); J._rkey = key;
+  body.innerHTML = J.view === "form" && J.form && J.data ? jobsFormHtml() : J.view === "incident" ? incidentViewHtml() : jobsListHtml();
+  $$("[data-j]", body).forEach((el) => el.addEventListener("click", (e) => { e.preventDefault(); jobsAction(el.dataset.j, el.dataset.id, el); }));
   $$("[data-kind]", body).forEach((el) => el.addEventListener("click", (e) => { e.preventDefault(); jobsReadForm(); J.form.kind = el.dataset.kind; J.plan = null; jobsRender(); }));
   $$("[data-preset]", body).forEach((el) => el.addEventListener("click", (e) => {
     e.preventDefault(); jobsReadForm(); const p = PRESETS[+el.dataset.preset][1]; J.form.cron = p.cron || ""; J.form.every = p.every || ""; J.plan = null; jobsRender();
@@ -148,12 +218,44 @@ function jobsRender() {
   if (tgt) tgt.addEventListener("change", () => { jobsReadForm(); J.plan = null; jobsRender(); });
   $$("select[data-o]", body).forEach((el) => el.addEventListener("change", () => { jobsReadForm(); jobsRender(); }));
 }
-async function jobsAction(act, id) {
+async function jobsAction(act, id, el) {
   const go = async (label, fn) => {
     J.busy = label; if (J.view === "form") jobsRender();
     try { return await fn(); } catch (e) { if (J.view === "form") J.form.error = e.message; else toast(e.message, 6000); return null; } finally { J.busy = false; }
   };
   if (act === "new") { jobsNewForm(null); return jobsRender(); }
+  if (act === "inc") return openIncident(id);
+  if (act === "appr-yes" || act === "appr-no") {
+    const yes = act === "appr-yes";
+    if (el) el.disabled = true;
+    const r = await go(yes ? "approving" : "rejecting", () => api(`/api/approvals/${encodeURIComponent(id)}`, { body: { approve: yes, by: "web" } }));
+    if (r) { const jl = J.live[el?.dataset.job]; if (jl) jl.waiting = null; toast(yes ? "Approved: the job continues" : "Rejected: the step is skipped or the run fails", 4000); }
+    return jobsRefresh();
+  }
+  if (act === "inc-back") { J.view = "list"; J.incData = null; await jobsRefresh(); return jobsRender(); }
+  if (act === "inc-toggle-resolved") { J.showResolved = !J.showResolved; return jobsRender(); }
+  if (act === "inc-ack" || act === "inc-resolve" || act === "inc-reopen") {
+    const status = { "inc-ack": "acknowledged", "inc-resolve": "resolved", "inc-reopen": "open" }[act];
+    const r = await go("", () => api(`/api/incidents/${encodeURIComponent(id)}/status`, { body: { status } }));
+    if (r) toast(`Incident ${status}`);
+    await jobsRefresh();
+    if (J.view === "incident") return openIncident(id);
+    return jobsRender();
+  }
+  if (act === "inc-send") {
+    const sink = el?.dataset?.sink || "";
+    const r = await go("", () => api(`/api/incidents/${encodeURIComponent(id)}/send`, { body: { sink }, timeout: 60000 }));
+    if (r) { const d = (r.incident.deliveries || []).find((x) => x.sink === sink); toast(d ? `${d.label}: ${d.ref || d.status}${d.error ? " · " + d.error : ""}` : "Sent", 6000); }
+    await jobsRefresh(); return openIncident(id);
+  }
+  if (act === "inc-session") { closeSettings(); return openSession(id); }
+  if (act === "inc-job") { J.view = "list"; await jobsRefresh(); jobsRender(); return jobsAction("run", id); }
+  if (act === "sink-setup") { S.tab = "plugins"; openSettings("plugins"); return window.PluginConfig.open(SINK_PLUGIN[id] || id); }
+  if (act === "sink-test") {
+    const r = await go("", () => api(`/api/incidents/sinks/${encodeURIComponent(id)}/test`, { body: {}, timeout: 60000 }));
+    if (r) toast(r.ok ? r.message : `${r.error}${r.hint ? " · " + r.hint : ""}`, 8000);
+    return;
+  }
   if (act === "home") { J.view = "list"; await jobsRefresh(); return jobsRender(); }
   if (act === "adv") { jobsReadForm(); J.form.advanced = !J.form.advanced; return jobsRender(); }
   if (act === "add-conn") { S.view = "pick"; return openSettings("connections"); }
@@ -202,9 +304,17 @@ async function jobsLoadRuns(id) {
   if (S.tab === "schedules" && J.open === id) jobsRender();
 }
 
-// live: runs finishing and jobs saved by the agent refresh the open tab
+// live: tool calls of running jobs, incidents, runs finishing and jobs saved by the agent refresh the open tab
 onEvent((e) => {
-  if (!/^job\//.test(e.event || "") || S.tab !== "schedules" || !$("#drawer").classList.contains("open") || J.view !== "list") return;
+  const ev = e.event || "";
+  if (ev === "incident/opened") toast(`${e.severity === "high" ? "🔴" : "🟠"} Incident: ${e.title}`, 7000);
+  if (ev === "job/progress") {
+    J.live[e.job_id] = e;
+    if (S.tab === "schedules" && J.view === "list" && $("#drawer").classList.contains("open")) { clearTimeout(J._lt); J._lt = setTimeout(jobsRender, 120); }
+    return;
+  }
+  if (ev === "job/finished") delete J.live[e.job_id];
+  if (!/^(job|incident)\//.test(ev) || S.tab !== "schedules" || !$("#drawer").classList.contains("open") || J.view !== "list") return;
   clearTimeout(J._t);
   J._t = setTimeout(async () => {
     await jobsRefresh();
@@ -214,4 +324,4 @@ onEvent((e) => {
   }, 400);
 });
 
-window.Schedules = { async refresh() { if (J.view !== "form") await jobsRefresh(); else if (!J.data) await jobsRefresh(); }, render: jobsRender };
+window.Schedules = { async refresh() { J._rkey = null; if (J.view !== "form") await jobsRefresh(); else if (!J.data) await jobsRefresh(); }, render: jobsRender };
